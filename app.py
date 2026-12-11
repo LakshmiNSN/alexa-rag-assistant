@@ -6,70 +6,21 @@ app = Flask(__name__)
 
 HTML_PAGE = """
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Alexa+ RAG Assistant</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            max-width: 700px;
-            margin: 40px auto;
-            padding: 20px;
-            background: #f4f6f8;
-        }
-        main {
-            background: white;
-            padding: 24px;
-            border-radius: 12px;
-        }
-        input, button {
-            box-sizing: border-box;
-            width: 100%;
-            padding: 12px;
-            margin: 8px 0;
-        }
-        button {
-            background: #1769aa;
-            color: white;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-        #result {
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            margin-top: 20px;
-        }
-    </style>
+    <title>Alexa RAG Assistant</title>
 </head>
 <body>
-<main>
-    <h1>Alexa+ RAG Assistant</h1>
-    <p>Ask questions about your indexed documents.</p>
+    <h1>Alexa RAG Assistant</h1>
+    <input id="question" type="text" placeholder="Ask a question">
+    <button onclick="askQuestion()">Ask</button>
+    <p id="answer"></p>
+    <p id="sources"></p>
 
-    <form id="ask-form">
-        <label for="question">Your question</label>
-        <input id="question" name="question"
-               placeholder="What is this document about?" required>
-        <button type="submit">Ask Question</button>
-    </form>
+    <script>
+        async function askQuestion() {
+            const question = document.getElementById("question").value;
 
-    <div id="result" role="status"></div>
-</main>
-
-<script>
-document.getElementById("ask-form").addEventListener("submit",
-    async function(event) {
-        event.preventDefault();
-
-        const result = document.getElementById("result");
-        const question = document.getElementById("question").value.trim();
-
-        result.textContent = "Searching documents...";
-
-        try {
             const response = await fetch("/ask", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
@@ -78,20 +29,13 @@ document.getElementById("ask-form").addEventListener("submit",
 
             const data = await response.json();
 
-            if (!response.ok) {
-                throw new Error(data.error || "Request failed.");
-            }
+            document.getElementById("answer").textContent =
+                data.answer || data.error;
 
-            result.textContent =
-                "Answer: " + data.answer +
-                "\\n\\nSources: " +
-                (data.sources.length ? data.sources.join(", ") : "None found");
-        } catch (error) {
-            result.textContent = "Error: " + error.message;
+            document.getElementById("sources").textContent =
+                "Sources: " + (data.sources || []).join(", ");
         }
-    }
-);
-</script>
+    </script>
 </body>
 </html>
 """
@@ -104,13 +48,20 @@ def home():
 
 @app.route("/ask", methods=["POST"])
 def ask():
-    data = request.get_json(silent=True) or {}
-    question = data.get("question", "").strip()
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body."}), 400
+
+    question = data.get("question")
+
+    if not isinstance(question, str):
+        return jsonify({"error": "Question must be text."}), 400
+
+    question = question.strip()
 
     if not question:
-        return jsonify({
-            "error": "No question was provided."
-        }), 400
+        return jsonify({"error": "No question was provided."}), 400
 
     try:
         results = semantic_search(question, top_k=3)
@@ -133,15 +84,15 @@ def ask():
                 "status": "success"
             })
 
-        answer = best_match["text"]
         sources = list(dict.fromkeys(
-            result["filename"] for result in results
+            result["filename"]
+            for result in results
             if result["score"] >= 0.35
         ))
 
         return jsonify({
             "question": question,
-            "answer": answer,
+            "answer": best_match["text"],
             "sources": sources,
             "status": "success"
         })
@@ -155,3 +106,5 @@ def ask():
 
 if __name__ == "__main__":
     app.run(debug=True)
+
+
